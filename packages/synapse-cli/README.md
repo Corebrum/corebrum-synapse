@@ -23,7 +23,9 @@ synapse start motors            # /cmd_vel → GPIO / Firmata
 synapse start realsense         # or: synapse start camera
 synapse                         # interactive menu
 synapse up real                 # RealSense + motors + MCP demo stack
-synapse up real --map           # also RTAB-Map + Nav2 (add --wheel-odom if /odom exists)
+synapse embodiment setup        # save odomSource (vio on Jetson + IMU RealSense recommended)
+synapse start vio               # Isaac cuVSLAM (Jetson; install Isaac per corebrum-os jetson-vio.md)
+synapse up real --map           # RTAB-Map + Nav2; --wheel-odom or --vio for one-off overrides
 synapse skills install --bundle mapping
 synapse doctor
 synapse down
