@@ -33,6 +33,8 @@ export interface UpOptions {
   map?: boolean;
   /** Real robot + --map: use wheel /odom instead of RTAB-Map visual odom. */
   wheelOdom?: boolean;
+  /** Real robot + --map: use Isaac VIO /odom (overrides embodiment for this run). */
+  vioOdom?: boolean;
   camera?: boolean;
   motors?: boolean;
   /** sim-amr only: USB RealSense as eyes, Gazebo AMR as the body (RViz overlay). */
@@ -74,6 +76,7 @@ export async function upCommand(opts: UpOptions): Promise<void> {
         motors: opts.motors !== false,
         map: opts.map === true,
         wheelOdom: opts.wheelOdom === true,
+        vioOdom: opts.vioOdom === true,
       });
       break;
     case "sim-amr": {

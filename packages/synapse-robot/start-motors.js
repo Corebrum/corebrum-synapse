@@ -83,9 +83,12 @@ if (argv.e) {
 }
 if (argv.odom === true) {
   options.push("--odom");
-}
-if (argv.odom === false || argv["no-odom"]) {
+} else if (argv.odom === false || argv["no-odom"]) {
   options.push("--no-odom");
+} else if (local.odomSource === "vio") {
+  options.push("--no-odom");
+} else if (local.odomSource === "wheel") {
+  options.push("--odom");
 }
 if (argv.tpr != null && argv.tpr !== true) {
   options.push("--tpr", String(argv.tpr));

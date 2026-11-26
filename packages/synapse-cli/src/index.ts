@@ -108,6 +108,7 @@ program
   .option("--moveit", "sim-arm only: also launch MoveIt2 move_group + trajectory bridge", false)
   .option("--map", "real only: also launch RTAB-Map + Nav2 (synapse_bringup)", false)
   .option("--wheel-odom", "real --map: use wheel /odom instead of RTAB-Map visual odom", false)
+  .option("--vio", "real --map: use Isaac VIO /odom (see synapse embodiment setup)", false)
   .option("--no-camera", "Skip starting the RealSense camera (real target only)")
   .option("--no-motors", "Skip starting the motor controller (real target only)")
   .option("--eyes", "Also start robot eyes on the local display (tablets / face screens)", false)
@@ -124,6 +125,8 @@ program
       target,
       ...opts,
       realCamera: opts.realCamera === true,
+      wheelOdom: opts.wheelOdom === true,
+      vioOdom: opts.vio === true,
       eyesNoTeleop: opts.eyesNoTeleop === true,
       eyesNoBrowser: opts.eyesNoBrowser === true,
       eyesNoSound: opts.eyesNoSound === true,
@@ -541,7 +544,7 @@ program
 program
   .command("start <target>")
   .description(
-    "Start an on-robot service. target = motors | realsense | camera | mapping | battery",
+    "Start an on-robot service. target = motors | realsense | camera | mapping | vio | battery",
   )
   .option(
     "-b, --backend <name>",
@@ -611,7 +614,7 @@ program
 program
   .command("stop <target>")
   .description(
-    "Stop an on-robot service. target = motors | realsense | camera | mapping | eyes | battery",
+    "Stop an on-robot service. target = motors | realsense | camera | mapping | vio | eyes | battery",
   )
   .action(async (target: string) => {
     await stopServiceCommand(target);

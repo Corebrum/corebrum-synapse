@@ -165,6 +165,23 @@ export async function runDoctorChecks(opts: DoctorOptions = {}): Promise<DoctorR
         ? undefined
         : "From the synapse checkout: pnpm install in packages/synapse-robot (koffi is optionalDependency).",
     });
+    const { readLocalEmbodimentPrefs, resolveOdomSource } = await import("../util/motor-drive.js");
+    const odomSource = resolveOdomSource(readLocalEmbodimentPrefs());
+    if (odomSource === "vio") {
+      const isaacWs =
+        process.env.ISAAC_ROS_WS ||
+        [process.env.HOME + "/isaac_ros-dev", "/opt/isaac_ros_ws"].find((p) =>
+          p ? existsSync(`${p}/install/setup.bash`) : false,
+        );
+      checks.push({
+        id: "vio-odom",
+        label: "Primary odometry: Isaac VIO (odomSource=vio)",
+        severity: isaacWs ? "green" : "yellow",
+        hint: isaacWs
+          ? undefined
+          : "Install Isaac ROS and set ISAAC_ROS_WS. See corebrum-os docs/installation/jetson-vio.md",
+      });
+    }
   }
 
   // pnpm + node.

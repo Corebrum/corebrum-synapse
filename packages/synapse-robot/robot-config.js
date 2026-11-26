@@ -67,6 +67,7 @@ export function readLocalMotorPrefs() {
   const pins = primary.get("motorPins");
   const compute = primary.get("compute");
   const firmataDevice = primary.get("firmataDevice");
+  const odomSource = primary.get("odomSource");
   return {
     motorBackend:
       typeof backend === "string" && backend.trim() ? backend.trim() : undefined,
@@ -76,6 +77,8 @@ export function readLocalMotorPrefs() {
       typeof firmataDevice === "string" && firmataDevice.trim()
         ? firmataDevice.trim()
         : undefined,
+    odomSource:
+      typeof odomSource === "string" && odomSource.trim() ? odomSource.trim() : undefined,
   };
 }
 

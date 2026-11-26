@@ -11,6 +11,15 @@ const primary = new Configstore("synapse");
 export const MOTOR_BACKENDS = ["jetson", "rpi", "firmata"] as const;
 export type MotorBackend = (typeof MOTOR_BACKENDS)[number];
 
+export const ODOM_SOURCES = ["vio", "wheel", "rtabmap_visual"] as const;
+export type OdomSource = (typeof ODOM_SOURCES)[number];
+
+export const VIO_BACKENDS = ["isaac_cuvslam", "realsense_sdk"] as const;
+export type VioBackend = (typeof VIO_BACKENDS)[number];
+
+export const CAMERA_PROFILES = ["d435i", "d455", "d456", "d435", "d585"] as const;
+export type CameraProfile = (typeof CAMERA_PROFILES)[number];
+
 export const COMPUTE_CHOICES = [
   { name: "Jetson Orin Nano (reference)", value: "Jetson Orin Nano" },
   { name: "Nvidia Orin", value: "Nvidia Orin" },
@@ -33,6 +42,27 @@ export interface LocalEmbodimentPrefs {
   motorPins?: string;
   compute?: string;
   firmataDevice?: string;
+  odomSource?: OdomSource;
+  vioBackend?: VioBackend;
+  cameraProfile?: CameraProfile;
+}
+
+export function normalizeOdomSource(value: unknown): OdomSource | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const v = value.trim().toLowerCase() as OdomSource;
+  return (ODOM_SOURCES as readonly string[]).includes(v) ? v : undefined;
+}
+
+export function normalizeVioBackend(value: unknown): VioBackend | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const v = value.trim().toLowerCase() as VioBackend;
+  return (VIO_BACKENDS as readonly string[]).includes(v) ? v : undefined;
+}
+
+export function normalizeCameraProfile(value: unknown): CameraProfile | undefined {
+  if (typeof value !== "string" || !value.trim()) return undefined;
+  const v = value.trim().toLowerCase() as CameraProfile;
+  return (CAMERA_PROFILES as readonly string[]).includes(v) ? v : undefined;
 }
 
 export function readLocalEmbodimentPrefs(): LocalEmbodimentPrefs {
@@ -48,6 +78,9 @@ export function readLocalEmbodimentPrefs(): LocalEmbodimentPrefs {
       typeof compute === "string" && compute.trim() ? compute.trim() : undefined,
     firmataDevice:
       typeof device === "string" && device.trim() ? device.trim() : undefined,
+    odomSource: normalizeOdomSource(primary.get("odomSource")),
+    vioBackend: normalizeVioBackend(primary.get("vioBackend")),
+    cameraProfile: normalizeCameraProfile(primary.get("cameraProfile")),
   };
 }
 
@@ -72,6 +105,35 @@ export function setLocalEmbodimentPrefs(prefs: LocalEmbodimentPrefs): void {
   } else if (prefs.firmataDevice === "") {
     primary.delete("firmataDevice");
   }
+  if (prefs.odomSource) {
+    primary.set("odomSource", prefs.odomSource);
+  }
+  if (prefs.vioBackend) {
+    primary.set("vioBackend", prefs.vioBackend);
+  }
+  if (prefs.cameraProfile) {
+    primary.set("cameraProfile", prefs.cameraProfile);
+  }
+}
+
+/** Default odom source when embodiment has no explicit choice. */
+export function defaultOdomSource(): OdomSource {
+  return "rtabmap_visual";
+}
+
+export function resolveOdomSource(prefs?: LocalEmbodimentPrefs): OdomSource {
+  return prefs?.odomSource ?? defaultOdomSource();
+}
+
+export function shouldPublishMotorOdom(prefs?: LocalEmbodimentPrefs): boolean {
+  const source = resolveOdomSource(prefs);
+  if (source === "vio") return false;
+  if (source === "wheel") return true;
+  return true;
+}
+
+export function mappingUsesExternalVio(prefs?: LocalEmbodimentPrefs): boolean {
+  return resolveOdomSource(prefs) === "vio";
 }
 
 export function inferMotorBackendFromCompute(compute: string): MotorBackend {
@@ -110,6 +172,9 @@ export function normalizeBackend(value: unknown): MotorBackend | undefined {
 export function pullEmbodimentFromCloud(record: {
   compute?: string;
   motorBackend?: string;
+  odomSource?: string;
+  vioBackend?: string;
+  cameraProfile?: string;
 }): void {
   const current = readLocalEmbodimentPrefs();
   const next: LocalEmbodimentPrefs = { ...current };
@@ -119,9 +184,18 @@ export function pullEmbodimentFromCloud(record: {
     backend = "jetson";
   }
   if (backend) next.motorBackend = backend;
+  const odom = normalizeOdomSource(record.odomSource);
+  if (odom) next.odomSource = odom;
+  const vio = normalizeVioBackend(record.vioBackend);
+  if (vio) next.vioBackend = vio;
+  const cam = normalizeCameraProfile(record.cameraProfile);
+  if (cam) next.cameraProfile = cam;
   if (
     next.compute !== current.compute ||
-    next.motorBackend !== current.motorBackend
+    next.motorBackend !== current.motorBackend ||
+    next.odomSource !== current.odomSource ||
+    next.vioBackend !== current.vioBackend ||
+    next.cameraProfile !== current.cameraProfile
   ) {
     setLocalEmbodimentPrefs(next);
   }

@@ -7,11 +7,19 @@ synapse skills install --bundle mapping
 # then: "save this place as kitchen" / "go to the kitchen"
 ```
 
-`--map` starts camera + motors (`start_demo.sh`) then `synapse_bringup` RTAB-Map + Nav2. Use `--wheel-odom` when the motor controller publishes `/odom`.
+`--map` starts camera + motors (`start_demo.sh`) then `synapse_bringup` RTAB-Map + Nav2.
+
+### Odometry modes (`synapse embodiment setup`)
+
+| `odomSource` | Mapping command | Who publishes `/odom` |
+|--------------|-----------------|------------------------|
+| **vio** (Jetson default for new setups) | `synapse start vio` then `synapse up real --map` | Isaac cuVSLAM — motors use `--no-odom` |
+| **wheel** | `synapse up real --map --wheel-odom` | Motor controller (`--odom` or encoders) |
+| **rtabmap_visual** (legacy) | `synapse up real --map` | RTAB-Map internal visual odometry |
 
 | Stack | Command | Localization |
 |-------|---------|--------------|
-| **Real robot (live map)** | `synapse up real --map` | RTAB-Map RGB-D VSLAM (or wheel `/odom` with `--wheel-odom`) |
+| **Real robot (live map)** | `synapse up real --map` | Per table above |
 | **Sim (known floorplan)** | `synapse up sim-amr --nav2` | Static map + AMCL — **not** RTAB-Map |
 
 Corebrum Synapse does not run SLAM or path planning in the agent process. Mapping a room is three operator-owned ROS pieces plus marketplace skills:

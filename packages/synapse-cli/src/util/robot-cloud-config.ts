@@ -81,6 +81,9 @@ export async function fetchRobotDetails(): Promise<{
   camera?: string;
   compute?: string;
   motorBackend?: string;
+  odomSource?: string;
+  vioBackend?: string;
+  cameraProfile?: string;
   name?: string;
 }> {
   const robotId = getRobotId();
@@ -100,6 +103,9 @@ export async function fetchRobotDetails(): Promise<{
       camera?: string;
       compute?: string;
       motorBackend?: string;
+      odomSource?: string;
+      vioBackend?: string;
+      cameraProfile?: string;
       name?: string;
     };
     return {
@@ -108,6 +114,14 @@ export async function fetchRobotDetails(): Promise<{
       motorBackend:
         data.motorBackend && data.motorBackend !== ""
           ? data.motorBackend
+          : undefined,
+      odomSource:
+        data.odomSource && data.odomSource !== "" ? data.odomSource : undefined,
+      vioBackend:
+        data.vioBackend && data.vioBackend !== "" ? data.vioBackend : undefined,
+      cameraProfile:
+        data.cameraProfile && data.cameraProfile !== ""
+          ? data.cameraProfile
           : undefined,
       name: data.name && data.name !== "" ? data.name : undefined,
     };
@@ -120,6 +134,9 @@ export async function fetchRobotDetails(): Promise<{
 export async function patchCloudRobotEmbodiment(fields: {
   compute?: string;
   motorBackend?: string;
+  odomSource?: string;
+  vioBackend?: string;
+  cameraProfile?: string;
 }): Promise<void> {
   const robotId = getRobotId();
   const apiToken = getApiToken();
@@ -129,6 +146,9 @@ export async function patchCloudRobotEmbodiment(fields: {
   const body: Record<string, string> = {};
   if (fields.compute?.trim()) body.compute = fields.compute.trim();
   if (fields.motorBackend?.trim()) body.motorBackend = fields.motorBackend.trim();
+  if (fields.odomSource?.trim()) body.odomSource = fields.odomSource.trim();
+  if (fields.vioBackend?.trim()) body.vioBackend = fields.vioBackend.trim();
+  if (fields.cameraProfile?.trim()) body.cameraProfile = fields.cameraProfile.trim();
   if (Object.keys(body).length === 0) {
     throw new Error("Nothing to update.");
   }

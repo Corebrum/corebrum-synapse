@@ -8,10 +8,15 @@
 import { confirm, input, select } from "@inquirer/prompts";
 
 import {
+  CAMERA_PROFILES,
   COMPUTE_CHOICES,
   DEFAULT_PINS,
   MOTOR_BACKENDS,
+  VIO_BACKENDS,
+  type CameraProfile,
   type MotorBackend,
+  type OdomSource,
+  type VioBackend,
   inferMotorBackendFromCompute,
   readLocalEmbodimentPrefs,
   setLocalEmbodimentPrefs,
@@ -66,6 +71,9 @@ async function showEmbodiment(): Promise<void> {
   dim(`  compute:       ${local.compute ?? "(not set — auto-detect on Tegra only)"}`);
   dim(`  motorBackend:  ${local.motorBackend ?? "(not set)"}`);
   dim(`  motorPins:     ${local.motorPins ?? "(backend defaults)"}`);
+  dim(`  odomSource:    ${local.odomSource ?? "rtabmap_visual (default)"}`);
+  dim(`  vioBackend:    ${local.vioBackend ?? "(not set)"}`);
+  dim(`  cameraProfile: ${local.cameraProfile ?? "(not set)"}`);
 
   if (getApiToken() && getRobotId()) {
     info("Corebrum Cloud (when registered):");
@@ -142,10 +150,65 @@ async function setupEmbodiment(opts: EmbodimentOptions): Promise<void> {
     firmataDevice = dev.trim() || undefined;
   }
 
+  let odomSource: OdomSource = existing.odomSource ?? "rtabmap_visual";
+  let vioBackend: VioBackend | undefined = existing.vioBackend;
+  let cameraProfile: CameraProfile | undefined = existing.cameraProfile;
+
+  if (!opts.yes) {
+    odomSource = await select({
+      message: "Primary odometry for mapping / Nav2",
+      choices: [
+        {
+          name: "VIO on Jetson (Isaac cuVSLAM + IMU RealSense) — recommended on Orin/Thor",
+          value: "vio" as OdomSource,
+        },
+        {
+          name: "Wheel / motor /odom (--wheel-odom with mapping)",
+          value: "wheel" as OdomSource,
+        },
+        {
+          name: "RTAB-Map internal visual odometry (legacy default)",
+          value: "rtabmap_visual" as OdomSource,
+        },
+      ],
+      default: odomSource,
+    });
+    if (odomSource === "vio") {
+      vioBackend = await select({
+        message: "VIO backend (Jetson)",
+        choices: VIO_BACKENDS.map((b) => ({
+          name: b === "isaac_cuvslam" ? "Isaac ROS cuVSLAM" : "RealSense SDK (D585, future)",
+          value: b,
+        })),
+        default: vioBackend ?? "isaac_cuvslam",
+      });
+      if (vioBackend === "realsense_sdk") {
+        warn("RealSense SDK VIO is not wired yet. Use isaac_cuvslam on D455/D456 today.");
+      }
+      cameraProfile = await select({
+        message: "RealSense camera profile",
+        choices: CAMERA_PROFILES.map((c) => ({
+          name: c === "d435" ? "D435 (no IMU — not valid for VIO)" : c.toUpperCase(),
+          value: c,
+        })),
+        default: cameraProfile ?? "d455",
+      });
+      if (cameraProfile === "d435") {
+        warn("D435 has no IMU. Pick d435i, d455, or d456 for VIO.");
+      }
+    }
+  } else if (odomSource === "vio" && !vioBackend) {
+    vioBackend = "isaac_cuvslam";
+    cameraProfile = cameraProfile ?? "d455";
+  }
+
   const save: Parameters<typeof setLocalEmbodimentPrefs>[0] = {
     compute,
     motorBackend: backend,
     motorPins: pins || undefined,
+    odomSource,
+    vioBackend: odomSource === "vio" ? vioBackend : undefined,
+    cameraProfile: odomSource === "vio" ? cameraProfile : undefined,
   };
   if (backend === "firmata" && firmataDevice) {
     save.firmataDevice = firmataDevice;
@@ -153,7 +216,9 @@ async function setupEmbodiment(opts: EmbodimentOptions): Promise<void> {
   setLocalEmbodimentPrefs(save);
 
   ok("Saved local drive setup.");
-  dim(`  compute=${compute}  backend=${backend}  pins=${pins || "(default)"}`);
+  dim(
+    `  compute=${compute}  backend=${backend}  pins=${pins || "(default)"}  odom=${odomSource}`,
+  );
 
   const canSync = Boolean(getApiToken());
   let doSync: boolean;
@@ -179,6 +244,9 @@ async function setupEmbodiment(opts: EmbodimentOptions): Promise<void> {
       await patchCloudRobotEmbodiment({
         compute,
         motorBackend: backend,
+        odomSource,
+        vioBackend: odomSource === "vio" ? vioBackend : undefined,
+        cameraProfile: odomSource === "vio" ? cameraProfile : undefined,
       });
       ok("Corebrum Cloud robot record updated.");
     } catch (e) {

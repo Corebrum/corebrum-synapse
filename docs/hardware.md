@@ -9,8 +9,20 @@ Assemble a small differential-drive robot, wire compute GPIOs to an **L298N** du
 ```
 cmd_vel  →  motor controller  →  GPIO / Firmata  →  L298N  →  left + right TT motors
                 └── /odom  (dead-reckon from cmd_vel, or Firmata wheel encoders)
-RealSense D4xx  →  /camera/...  (color + depth)
+RealSense D4xx  →  /camera/...  (color + depth; D435i+ for VIO IMU)
 ```
+
+### VIO on Jetson (D435i / D455 / D456)
+
+Mapping with Nav2 can use **Isaac cuVSLAM** instead of motor dead-reckon `/odom`:
+
+```bash
+synapse embodiment setup    # odomSource=vio, cameraProfile=d455|d456
+synapse start vio
+synapse start motors        # no primary /odom when odomSource is vio
+```
+
+A **D435 without IMU** does not qualify for VIO. Install steps: [corebrum-os jetson-vio.md](https://github.com/Corebrum/corebrum-os/blob/master/docs/installation/jetson-vio.md). Acceptance: [jetson-d1-vio-ref.md](acceptance/jetson-d1-vio-ref.md).
 
 The reference robot is a [DFRobot 2WD chassis](https://www.dfrobot.com/product-65.html) with two encoded TT motors, an L298N, a RealSense depth camera, and a Jetson Orin Nano. Swap the compute for a Raspberry Pi 5, RADXA X4, LattePanda Delta 3, or any x86 box plus an Arduino running Firmata — the L298N wiring pattern stays the same; only the pin numbers and `synapse start motors -b` backend change.
 

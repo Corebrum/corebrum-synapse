@@ -23,6 +23,11 @@ import {
 import { clearPid, killPid, writePid } from "../util/pidfile.js";
 import { getCliPaths, resolveScriptPath } from "../util/paths.js";
 import { detectRosDistro } from "../util/env.js";
+import {
+  mappingUsesExternalVio,
+  readLocalEmbodimentPrefs,
+  resolveOdomSource,
+} from "../util/motor-drive.js";
 import { getActiveRobotId, readConfigObject, readRobots } from "../util/robot-config.js";
 import {
   CLOUD_REST,
@@ -339,13 +344,24 @@ export async function startMotorsCommand(opts: MotorsStartOptions = {}): Promise
     process.exit(1);
   }
 
+  const { readLocalEmbodimentPrefs, shouldPublishMotorOdom } = await import(
+    "../util/motor-drive.js"
+  );
+  let noOdom = opts.noOdom === true;
+  let odom = opts.odom === true;
+  if (!odom && !noOdom) {
+    if (!shouldPublishMotorOdom(readLocalEmbodimentPrefs())) {
+      noOdom = true;
+    }
+  }
+
   const args = [script];
   if (opts.backend) args.push("-b", opts.backend);
   if (opts.pins) args.push("-p", opts.pins);
   if (opts.encoderpins) args.push("-e", opts.encoderpins);
   if (opts.device) args.push("-d", opts.device);
-  if (opts.odom) args.push("--odom");
-  if (opts.noOdom) args.push("--no-odom");
+  if (odom) args.push("--odom");
+  if (noOdom) args.push("--no-odom");
   if (opts.tpr) args.push("--tpr", opts.tpr);
 
   try {
@@ -501,6 +517,52 @@ function configuredNamespace(): string {
 
 const MAPPING_LOG = "/tmp/synapse-mapping.log";
 const NAVIGATE_LOG = "/tmp/synapse-navigate.log";
+const VIO_LOG = "/tmp/synapse-vio.log";
+
+function mappingOdomEnv(): Record<string, string> {
+  const prefs = readLocalEmbodimentPrefs();
+  const source = resolveOdomSource(prefs);
+  const env: Record<string, string> = {};
+  if (mappingUsesExternalVio(prefs)) {
+    env.SYNAPSE_VIO_ODOM = "1";
+  } else if (source === "wheel") {
+    env.SYNAPSE_WHEEL_ODOM = "1";
+  }
+  return env;
+}
+
+export async function startVioCommand(): Promise<void> {
+  const script = resolveScriptPath("start_vio.sh");
+  if (!existsSync(script)) {
+    err(`start_vio.sh not found at ${script}`);
+    process.exit(1);
+  }
+  const ros = detectRosDistro();
+  if (!ros.distro) {
+    err("No ROS 2 installation detected under /opt/ros/. Install ROS 2 Humble or Jazzy first.");
+    process.exit(1);
+  }
+  try {
+    await execa("bash", [script, ros.distro], { stdio: "inherit" });
+    ok(`VIO stack started. Log: ${VIO_LOG}`);
+  } catch (e) {
+    warn(`start vio failed: ${e instanceof Error ? e.message : String(e)}`);
+    dim(`See ${VIO_LOG} and corebrum-os docs/installation/jetson-vio.md`);
+    process.exit(1);
+  }
+}
+
+export async function stopVioCommand(): Promise<void> {
+  const patterns = [
+    "isaac_ros_visual_slam",
+    "start_vio.sh",
+    "realsense2_camera_node",
+  ];
+  for (const pattern of patterns) {
+    await pkill(pattern);
+  }
+  ok("VIO stack stopped.");
+}
 
 export interface MappingLaunchOptions {
   /** Room map to launch. Default: the active map, creating "Room" when none exist. */
@@ -528,6 +590,17 @@ export async function startMappingCommand(opts: MappingLaunchOptions = {}): Prom
   const map = opts.map ?? ensureActiveMap();
   const keep = opts.keep ?? existsSync(map.databasePath);
   const ns = configuredNamespace();
+  if (mappingUsesExternalVio(readLocalEmbodimentPrefs())) {
+    const vioScript = resolveScriptPath("start_vio.sh");
+    if (!existsSync(vioScript)) {
+      err(`start_vio.sh not found at ${vioScript}`);
+      process.exit(1);
+    }
+    spawnDetached("bash", [vioScript, ros.distro], { logFile: VIO_LOG });
+    if (!opts.quiet) {
+      info(`VIO starting in background (${VIO_LOG}). Wait for /odom before driving.`);
+    }
+  }
   // start_mapping.sh stops a previous stack and a teleop RealSense. Doing that
   // here blocks ARC until the RPC times out, so the Maps page stays empty.
   const pid = spawnDetached("bash", [script, ros.distro], {
@@ -538,6 +611,7 @@ export async function startMappingCommand(opts: MappingLaunchOptions = {}): Prom
       SYNAPSE_MAP_DATABASE: map.databasePath,
       SYNAPSE_KEEP_MAP: keep ? "1" : "0",
       SYNAPSE_MAP_LOCALIZE: opts.localize ? "1" : "0",
+      ...mappingOdomEnv(),
     },
   });
   if (opts.quiet) return;
@@ -651,11 +725,16 @@ export async function startServiceCommand(
     case "mapping":
       await startMappingCommand();
       break;
+    case "vio":
+      await startVioCommand();
+      break;
     case "battery":
       await startBatteryCommand();
       break;
     default:
-      err(`Unknown start target "${target}". Use motors | realsense | camera | mapping | battery.`);
+      err(
+        `Unknown start target "${target}". Use motors | realsense | camera | mapping | vio | battery.`,
+      );
       process.exit(1);
   }
 }
@@ -680,6 +759,9 @@ export async function stopServiceCommand(target: string): Promise<void> {
       break;
     case "mapping":
       await stopMappingCommand();
+      break;
+    case "vio":
+      await stopVioCommand();
       break;
     case "eyes":
       await stopEyesCommand();

@@ -8,6 +8,7 @@
 # Environment:
 #   SYNAPSE_ROBOT_NAMESPACE   forwarded as robot_namespace:=
 #   SYNAPSE_WHEEL_ODOM=1      visual_odometry:=false odom_topic:=/odom
+#   SYNAPSE_VIO_ODOM=1        same as wheel odom (external /odom from VIO)
 #   SYNAPSE_KEEP_MAP=1        delete_db_on_start:=false (resume the active room)
 #   SYNAPSE_MAP_DATABASE      database_path:= (default ~/.ros/rtabmap.db)
 #   SYNAPSE_MAP_LOCALIZE=1    localization mode (new bringup; ignored by older launches)
@@ -64,7 +65,7 @@ VO="true"
 ODOM="/odom"
 DELETE_DB="true"
 USE_RS="true"
-if [[ "${SYNAPSE_WHEEL_ODOM:-}" == "1" ]]; then
+if [[ "${SYNAPSE_VIO_ODOM:-}" == "1" || "${SYNAPSE_WHEEL_ODOM:-}" == "1" ]]; then
   VO="false"
 fi
 if [[ "${SYNAPSE_KEEP_MAP:-}" == "1" ]]; then

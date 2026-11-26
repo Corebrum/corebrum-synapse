@@ -17,6 +17,11 @@ import { detectRosDistro } from "../util/env.js";
 import { err, header, info, ok } from "../util/logger.js";
 import { ensureWorkspaceReady } from "../util/workspace.js";
 import { getActiveRobotId, readConfigObject, readRobots } from "../util/robot-config.js";
+import {
+  mappingUsesExternalVio,
+  readLocalEmbodimentPrefs,
+  resolveOdomSource,
+} from "../util/motor-drive.js";
 
 export interface RealRobotOptions {
   rosDistro?: string;
@@ -24,6 +29,8 @@ export interface RealRobotOptions {
   motors?: boolean;
   map?: boolean;
   wheelOdom?: boolean;
+  /** Force VIO external odom for mapping (else uses embodiment odomSource). */
+  vioOdom?: boolean;
 }
 
 function activeRobotNamespace(): string {
@@ -80,6 +87,27 @@ export async function runRealRobot(opts: RealRobotOptions): Promise<void> {
 
   if (opts.map !== true) return;
 
+  const prefs = readLocalEmbodimentPrefs();
+  const source = resolveOdomSource(prefs);
+  const useVio = opts.vioOdom === true || mappingUsesExternalVio(prefs);
+  const useWheel = opts.wheelOdom === true || source === "wheel";
+
+  if (useVio) {
+    const vioScript = join(paths.scriptsDir, "start_vio.sh");
+    if (!existsSync(vioScript)) {
+      err(`start_vio.sh not found at ${vioScript}.`);
+      process.exit(1);
+    }
+    header("VIO (Isaac cuVSLAM)");
+    info("Starting synapse start vio before mapping…");
+    try {
+      await execa("bash", [vioScript, ros.distro], { env, stdio: "inherit" });
+    } catch (e) {
+      err(`start_vio.sh failed: ${e instanceof Error ? e.message : String(e)}`);
+      process.exit(1);
+    }
+  }
+
   const mapScript = join(paths.scriptsDir, "start_mapping.sh");
   if (!existsSync(mapScript)) {
     err(`start_mapping.sh not found at ${mapScript}.`);
@@ -89,10 +117,16 @@ export async function runRealRobot(opts: RealRobotOptions): Promise<void> {
   const mapEnv = {
     ...env,
     SYNAPSE_ROBOT_NAMESPACE: ns,
-    ...(opts.wheelOdom === true ? { SYNAPSE_WHEEL_ODOM: "1" } : {}),
+    ...(useWheel ? { SYNAPSE_WHEEL_ODOM: "1" } : {}),
+    ...(useVio ? { SYNAPSE_VIO_ODOM: "1" } : {}),
   };
   header("Mapping stack (RTAB-Map + Nav2)");
-  info(`robot_namespace=${ns || "(none)"}  visual_odometry=${opts.wheelOdom ? "false (wheel /odom)" : "true"}`);
+  const odomMode = useVio
+    ? "false (VIO /odom)"
+    : useWheel
+      ? "false (wheel /odom)"
+      : "true";
+  info(`robot_namespace=${ns || "(none)"}  visual_odometry=${odomMode}`);
   ok('Next after this stays up: synapse skills install --bundle mapping');
   try {
     await execa("bash", [mapScript, ros.distro], {
