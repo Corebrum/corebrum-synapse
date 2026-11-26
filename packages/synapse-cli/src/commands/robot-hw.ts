@@ -40,7 +40,7 @@ import {
   setRobotId,
   syncSignedInRobotProfile,
 } from "../util/robot-cloud-config.js";
-import { err, info, isTty, ok, warn } from "../util/logger.js";
+import { dim, err, info, isTty, ok, warn } from "../util/logger.js";
 import { loginCommand } from "./cloud-auth.js";
 import { registerCommand } from "./register.js";
 
