@@ -184,7 +184,7 @@ synapse start motors -b jetson -p 16,18,22,26
 | `synapse stop realsense` | Stop the camera node. |
 
 Default teleop profile (same as robotics-npm): RGB+depth `424x240@6` (note: `320x180` is not valid on many D4xx RGB sensors and silently falls back to high-res).  
-Requires `ros-<distro>-realsense2-camera`. Logs: `/tmp/synapse-camera.log`.
+Requires `ros-<distro>-realsense2-camera` and `ros-<distro>-compressed-image-transport` for Corebrum Cloud teleop video. Logs: `/tmp/synapse-camera.log`, JPEG relay `/tmp/synapse-camera-compress.log`.
 
 Restart after upgrading the CLI so an already-running high-res node is replaced:
 

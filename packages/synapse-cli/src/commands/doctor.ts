@@ -720,6 +720,27 @@ export async function runDoctorChecks(opts: DoctorOptions = {}): Promise<DoctorR
         label: enumerateDetail ?? "Intel RealSense detected",
         severity: "green",
       });
+      const rosDistro = detectRosDistro().distro ?? "jazzy";
+      try {
+        const { exitCode } = await execa(
+          "ros2",
+          ["pkg", "prefix", "compressed_image_transport"],
+          {
+            reject: false,
+            env: process.env,
+          },
+        );
+        if (exitCode !== 0) {
+          checks.push({
+            id: "realsense-compress",
+            label: "Compressed image transport not installed (Cloud teleop video)",
+            severity: "yellow",
+            hint: `sudo apt-get install -y ros-${rosDistro}-compressed-image-transport`,
+          });
+        }
+      } catch {
+        // ros2 missing - skip
+      }
     } else if (lsusbRc === 0) {
       checks.push({
         id: "realsense",

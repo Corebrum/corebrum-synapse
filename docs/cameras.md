@@ -22,6 +22,8 @@ The [RealSense ROS2 wrapper](https://github.com/realsenseai/realsense-ros) publi
 
 Default namespace/name in realsense-ros is `camera`/`camera`; if you launch with `camera_namespace` or `camera_name`, adjust the topic prefix (e.g. `/robot1/D455_1/color/image_raw`).
 
+**Corebrum Cloud teleop** expects a publisher on `/camera/camera/color/image_raw/compressed`. The driver publishes raw color only. `synapse start realsense` and `synapse up real` start an `image_transport` relay to that JPEG topic when color is enabled (skipped for the D421 depth-only profile). Install `ros-<distro>-compressed-image-transport` on the robot. Logs: `/tmp/synapse-camera-compress.log`.
+
 ### Example (Natural language)
 
 - “What do you see?” → agent uses `ros2_camera_snapshot` with default or discovered color topic.

@@ -13,6 +13,10 @@
 
 CAMERA_LOG="${CAMERA_LOG:-/tmp/synapse-camera.log}"
 CAMERA_PID_FILE="${CAMERA_PID_FILE:-/tmp/synapse-camera.pid}"
+CAMERA_COMPRESS_LOG="${CAMERA_COMPRESS_LOG:-/tmp/synapse-camera-compress.log}"
+CAMERA_COMPRESS_PID_FILE="${CAMERA_COMPRESS_PID_FILE:-/tmp/synapse-camera-compress.pid}"
+# Default realsense2_camera namespace/name → camera/camera
+REALSENSE_COLOR_RAW_TOPIC="${SYNAPSE_REALSENSE_COLOR_RAW_TOPIC:-/camera/camera/color/image_raw}"
 
 # True when rs-enumerate-devices reports D4XX Recovery firmware (camera won't stream).
 realsense_in_recovery_mode() {
@@ -150,6 +154,77 @@ realsense_launch_args() {
     REALSENSE_LAUNCH_ARGS=("${launch_args[@]}")
 }
 
+# Cloud teleop and comms.js read JPEG from .../image_raw/compressed. The ROS
+# driver publishes raw color only unless image_transport republish is running.
+realsense_wants_compress_relay() {
+    local arg model="${SYNAPSE_REALSENSE_MODEL:-}"
+    for arg in "$@"; do
+        case "$arg" in
+            model=*) model="${arg#model=}" ;;
+        esac
+    done
+    if [[ "${model^^}" == "D421" ]]; then
+        return 1
+    fi
+    return 0
+}
+
+stop_realsense_compress_relay() {
+    if [[ -f "$CAMERA_COMPRESS_PID_FILE" ]]; then
+        local pid
+        pid=$(cat "$CAMERA_COMPRESS_PID_FILE" 2>/dev/null || true)
+        if [[ -n "$pid" ]] && kill -0 "$pid" 2>/dev/null; then
+            kill "$pid" 2>/dev/null || true
+            sleep 0.5
+            kill -0 "$pid" 2>/dev/null && kill -9 "$pid" 2>/dev/null || true
+        fi
+        rm -f "$CAMERA_COMPRESS_PID_FILE"
+    fi
+    pkill -TERM -f "image_transport/republish" 2>/dev/null || true
+    sleep 0.5
+    pkill -KILL -f "image_transport/republish" 2>/dev/null || true
+}
+
+start_realsense_compress_relay() {
+    stop_realsense_compress_relay
+
+    if ! ros2 pkg prefix image_transport >/dev/null 2>&1; then
+        echo "   WARN: ros-${ROS_DISTRO:-jazzy}-image-transport is not installed." >&2
+        return 0
+    fi
+    if ! ros2 pkg prefix compressed_image_transport >/dev/null 2>&1; then
+        echo "   WARN: ros-${ROS_DISTRO:-jazzy}-compressed-image-transport is not installed." >&2
+        echo "         Corebrum Cloud teleop needs ${REALSENSE_COLOR_RAW_TOPIC}/compressed." >&2
+        echo "         Install: sudo apt-get install -y ros-${ROS_DISTRO:-jazzy}-compressed-image-transport" >&2
+        return 0
+    fi
+
+    local compressed_topic="${REALSENSE_COLOR_RAW_TOPIC}/compressed"
+    : >"$CAMERA_COMPRESS_LOG"
+    nohup ros2 run image_transport republish --ros-args \
+        -p in_transport:=raw \
+        -p out_transport:=compressed \
+        --remap "/in:=${REALSENSE_COLOR_RAW_TOPIC}" \
+        --remap "/out/compressed:=${compressed_topic}" \
+        >>"$CAMERA_COMPRESS_LOG" 2>&1 &
+    local relay_pid=$!
+    echo "$relay_pid" >"$CAMERA_COMPRESS_PID_FILE"
+    echo "   JPEG relay for Cloud teleop → ${compressed_topic} (logs: $CAMERA_COMPRESS_LOG)"
+}
+
+realsense_ensure_compress_relay() {
+    if ! realsense_wants_compress_relay "$@"; then
+        return 0
+    fi
+    if [[ -f "$CAMERA_COMPRESS_PID_FILE" ]] && kill -0 "$(cat "$CAMERA_COMPRESS_PID_FILE")" 2>/dev/null; then
+        return 0
+    fi
+    if pgrep -f "image_transport/republish" >/dev/null; then
+        return 0
+    fi
+    start_realsense_compress_relay
+}
+
 # Optional args: pointcloud, full, model=D421
 # Default teleop start always stop+relaunch so a leftover full-res node cannot stick.
 # Set SYNAPSE_REALSENSE_KEEP=1 to keep an already-running node (old adopt behavior).
@@ -178,6 +253,7 @@ start_realsense_camera() {
                 echo "   WARN: RealSense is in RECOVERY mode — no images will publish." >&2
                 realsense_print_recovery_help
             fi
+            realsense_ensure_compress_relay "$@"
             return 0
         fi
         echo "   Existing camera node found — restarting with requested profile"
@@ -218,6 +294,10 @@ start_realsense_camera() {
         if grep -q "424x240x6\|320x180x6" <<<"${REALSENSE_LAUNCH_ARGS[*]}"; then
             echo "   Teleop profile active (expect ~6 FPS / low-res on /camera/.../compressed)"
         fi
+        if realsense_wants_compress_relay "$@"; then
+            sleep 1
+            start_realsense_compress_relay
+        fi
     else
         echo "$launch_pid" >"$CAMERA_PID_FILE"
         echo "   Started (launch pid $launch_pid — node not yet visible; check $CAMERA_LOG if tools see no image)"
@@ -226,6 +306,7 @@ start_realsense_camera() {
 
 stop_realsense_camera() {
     echo "==> Stopping RealSense camera"
+    stop_realsense_compress_relay
     if [[ -f "$CAMERA_PID_FILE" ]]; then
         local pid
         pid=$(cat "$CAMERA_PID_FILE" 2>/dev/null || true)
