@@ -42,6 +42,7 @@ export interface EyesOptions {
   softFail?: boolean;
 }
 
+const DEFAULT_EYES_PORT = 8767;
 const EYES_READY_MARK = "robot-eyes listening on";
 const EYES_READY_TIMEOUT_MS = 12_000;
 
@@ -77,7 +78,9 @@ export async function eyesCommand(opts: EyesOptions = {}): Promise<void> {
   if (isPidAlive("eyes")) {
     const pid = readPid("eyes");
     warn(`Eyes already running (pid ${pid}). Stop with: synapse down`);
-    info(`URL: http://127.0.0.1:${opts.port ?? process.env["PORT"] ?? "8765"}/`);
+    info(
+      `URL: http://127.0.0.1:${opts.port ?? process.env["PORT"] ?? String(DEFAULT_EYES_PORT)}/`,
+    );
     info(`Logs: ${logPath("eyes")}`);
     return;
   }
@@ -145,7 +148,7 @@ export async function eyesCommand(opts: EyesOptions = {}): Promise<void> {
   const topic = resolveCmdVelTopic(opts.topic);
   const cameraTopic = resolveCameraTopic();
   const safety = resolveSafetyLimits();
-  const port = Number(opts.port ?? process.env["PORT"] ?? 8765);
+  const port = Number(opts.port ?? process.env["PORT"] ?? DEFAULT_EYES_PORT);
 
   const overlay = paths.repoRoot
     ? join(paths.repoRoot, "ros2_ws", "install", "setup.bash")

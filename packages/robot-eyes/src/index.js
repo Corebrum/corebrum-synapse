@@ -47,7 +47,7 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PUBLIC_DIR = path.join(__dirname, "..", "public");
 
-const PORT = Number(process.env.PORT || 8765);
+const PORT = Number(process.env.PORT || 8767);
 const TOPIC = process.env.CMD_VEL_TOPIC || "/cmd_vel";
 const ANGULAR_DEADZONE = Number(process.env.ANGULAR_DEADZONE || 0.05);
 const LINEAR_DEADZONE = Number(process.env.LINEAR_DEADZONE || 0.02);

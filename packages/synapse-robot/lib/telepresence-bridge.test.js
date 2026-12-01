@@ -77,7 +77,7 @@ describe("telepresence bridge socket", () => {
 
     const relayed = [];
     const bridge = createEyesTelepresenceBridge({
-      url: "ws://127.0.0.1:8765",
+      url: "ws://127.0.0.1:8767",
       WebSocketImpl: FakeWS,
       onRelay: (msg) => relayed.push(msg),
     });

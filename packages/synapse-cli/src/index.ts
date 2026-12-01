@@ -148,7 +148,7 @@ program
     "--no-person-gaze",
     "Skip idle person-follow gaze even if YOLO is already installed",
   )
-  .option("--port <n>", "HTTP / WebSocket port (default 8765)")
+  .option("--port <n>", "HTTP / WebSocket port (default 8767)")
   .option("--topic <path>", "Override cmd_vel topic (default from ~/.synapse/config.json)")
   .action(async (opts: {
     browser?: boolean;

@@ -88,7 +88,7 @@ export function fromEyesTelepresence(msg) {
  * }} [opts]
  */
 export function createEyesTelepresenceBridge(opts = {}) {
-  const port = process.env.EYES_PORT || "8765";
+  const port = process.env.EYES_PORT || "8767";
   const url = opts.url || `ws://127.0.0.1:${port}`;
   const WebSocketImpl = opts.WebSocketImpl || globalThis.WebSocket || WsWebSocket;
   const log = opts.log || (() => {});
