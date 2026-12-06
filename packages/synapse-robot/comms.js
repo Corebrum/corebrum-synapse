@@ -141,11 +141,62 @@ function pgrepFirst(pattern) {
   });
 }
 
+const ROS_PREFIX =
+  'source /etc/profile.d/corebrum-ros.sh 2>/dev/null || true; ' +
+  'if [ -n "${ROS_DISTRO:-}" ] && [ -f "/opt/ros/${ROS_DISTRO}/setup.bash" ]; then source "/opt/ros/${ROS_DISTRO}/setup.bash"; ' +
+  'elif [ -f /opt/ros/jazzy/setup.bash ]; then source /opt/ros/jazzy/setup.bash; ' +
+  'elif [ -f /opt/ros/humble/setup.bash ]; then source /opt/ros/humble/setup.bash; fi; ';
+
+function parseSensorPackDescription(stdout) {
+  const text = String(stdout || '').trim();
+  if (!text) return null;
+  const jsonStart = text.indexOf('{');
+  const jsonEnd = text.lastIndexOf('}');
+  if (jsonStart < 0 || jsonEnd <= jsonStart) return null;
+  try {
+    const doc = JSON.parse(text.slice(jsonStart, jsonEnd + 1));
+    if (!doc || typeof doc !== 'object') return null;
+    if (!doc.model && !doc.schema && !doc.topics) return null;
+    return doc;
+  } catch {
+    return null;
+  }
+}
+
+function readSensorPackInline() {
+  return new Promise((resolve) => {
+    execFile(
+      'bash',
+      [
+        '-lc',
+        `${ROS_PREFIX} timeout 2 ros2 topic echo --once /brain/description std_msgs/msg/String`,
+      ],
+      { timeout: 4000 },
+      (err, stdout) => {
+        if (err) {
+          resolve(null);
+          return;
+        }
+        resolve(parseSensorPackDescription(stdout));
+      },
+    );
+  });
+}
+
 async function buildInlineStatusJson() {
   const hardware = [];
   for (const hw of REMOTE_STATUS_HW) {
     const result = await pgrepFirst(hw.pattern);
     hardware.push({ name: hw.name, running: result.running, pid: result.pid });
+  }
+  const sensorPack = await readSensorPackInline();
+  if (sensorPack && sensorPack.streaming) {
+    const row = hardware.find((item) => item.name === 'realsense');
+    if (row && !row.running) {
+      row.running = true;
+      row.source = 'pack';
+      row.pid = undefined;
+    }
   }
   let openclawGatewayActive = false;
   try {
@@ -166,6 +217,7 @@ async function buildInlineStatusJson() {
     components: [],
     hardware,
     openclawGatewayActive,
+    sensor_pack: sensorPack,
     source: 'comms-inline',
     commsPath: COMM_JS_PATH,
   };

@@ -24,6 +24,12 @@ import { clearPid, killPid, writePid } from "../util/pidfile.js";
 import { getCliPaths, resolveScriptPath } from "../util/paths.js";
 import { detectRosDistro } from "../util/env.js";
 import {
+  advertiseHub,
+  publishFleetRecord,
+  publishPackCommand,
+  readSensorPack,
+} from "../util/sensor-pack.js";
+import {
   mappingUsesExternalVio,
   readLocalEmbodimentPrefs,
   resolveOdomSource,
@@ -33,6 +39,7 @@ import {
   CLOUD_REST,
   ensureRobotId,
   fetchRobotDetails,
+  fetchZenohFleet,
   getApiToken,
   getRobotId,
   isCloudRobotRegistered,
@@ -257,6 +264,18 @@ export async function connectCommand(opts: { server?: string }): Promise<void> {
     warn("Could not sync the hardware profile with Corebrum Cloud.");
   }
 
+  try {
+    const fleet = await fetchZenohFleet();
+    const hub = fleet?.hubEndpoints?.[0];
+    await advertiseHub(hub);
+    if (fleet && fleet.hubEndpoints.length > 0) {
+      await publishFleetRecord(fleet);
+      info(`Zenoh hub for sensor packs: ${hub}`);
+    }
+  } catch {
+    warn("Could not advertise the Zenoh hub. Sensor packs stay on their saved transport.");
+  }
+
   const args = ["--max-old-space-size=1024", "--expose-gc", comms];
   if (opts.server) {
     let s = opts.server.toLowerCase();
@@ -295,6 +314,19 @@ export async function connectCommand(opts: { server?: string }): Promise<void> {
   }
 
   ok("Robot connected.");
+  try {
+    const pack = await readSensorPack();
+    if (pack) {
+      const state = pack.streaming === false ? "paused" : "streaming";
+      info(
+        `Sensor pack: ${pack.model || "unknown"}${pack.serial ? ` ${pack.serial}` : ""} (${state})`,
+      );
+    } else {
+      info("No sensor pack on the graph. Local RealSense topics stay in use.");
+    }
+  } catch {
+    info("No sensor pack on the graph. Local RealSense topics stay in use.");
+  }
   info(`ROBOT ID: ${id}`);
   info(`pid ${pid}`);
   info(`Cloud: ${CLOUD_REST} (override with -s)`);
@@ -431,6 +463,18 @@ export async function startRealsenseCommand(opts: {
   }
   if (model) args.push(`--model=${model}`);
 
+  const pack = await readSensorPack();
+  if (pack) {
+    const started = await publishPackCommand("start");
+    if (started) {
+      ok(`Sensor pack ${pack.model || ""} streaming.`.replace(/\s+/g, " ").trim());
+      return;
+    }
+    warn("Sensor pack is on the graph, but /brain/command was not published. Local RealSense was not started.");
+    if (opts.softFail) return;
+    process.exit(1);
+  }
+
   try {
     await execa("bash", args, {
       stdio: "inherit",
@@ -445,6 +489,11 @@ export async function startRealsenseCommand(opts: {
 }
 
 export async function stopRealsenseCommand(opts: { quiet?: boolean } = {}): Promise<void> {
+  const pack = await readSensorPack();
+  if (pack) {
+    await publishPackCommand("stop");
+    if (!opts.quiet) info(`Paused sensor pack ${pack.model || ""}`.trim());
+  }
   const script = resolveScriptPath("stop_realsense.sh");
   if (existsSync(script)) {
     await execa("bash", [script], {
@@ -586,6 +635,13 @@ export async function startMappingCommand(opts: MappingLaunchOptions = {}): Prom
   if (!ros.distro) {
     err("No ROS 2 installation detected under /opt/ros/. Install ROS 2 Humble or Jazzy first.");
     process.exit(1);
+  }
+  const pack = await readSensorPack();
+  if (pack && pack.metric_depth === false && process.env.SYNAPSE_ALLOW_SCALED_DEPTH !== "1") {
+    warn(
+      "Sensor pack depth is scaled monocular depth. Mapping and VIO stay on a metric RealSense. Set SYNAPSE_ALLOW_SCALED_DEPTH=1 to continue.",
+    );
+    return;
   }
   const map = opts.map ?? ensureActiveMap();
   const keep = opts.keep ?? existsSync(map.databasePath);

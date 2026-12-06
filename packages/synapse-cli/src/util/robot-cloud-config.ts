@@ -397,6 +397,36 @@ function activeLocalProfile(): RobotProfile | undefined {
  * Copy the hardware profile to or from the signed-in Cloud robot.
  * A 401 or 404 leaves the local file alone and does not create a robot.
  */
+export interface ZenohFleetRecord {
+  name?: string;
+  hubEndpoints: string[];
+  wsEndpoint?: string | null;
+  tcpPort?: number;
+}
+
+/** Org Zenoh hub list. Missing record or a failed request returns null. */
+export async function fetchZenohFleet(): Promise<ZenohFleetRecord | null> {
+  const apiToken = getApiToken();
+  if (!apiToken) return null;
+  try {
+    const response = await fetch(`${CLOUD_REST}/orgs/current/zenoh-fleet`, {
+      headers: {
+        api_token: apiToken,
+        Authorization: `Bearer ${apiToken}`,
+      },
+    });
+    if (!response.ok) return null;
+    const body = (await response.json()) as ZenohFleetRecord | null;
+    if (!body || typeof body !== "object") return null;
+    const hubEndpoints = Array.isArray(body.hubEndpoints)
+      ? body.hubEndpoints.filter((item) => typeof item === "string" && item.trim())
+      : [];
+    return { ...body, hubEndpoints };
+  } catch {
+    return null;
+  }
+}
+
 export async function syncSignedInRobotProfile(): Promise<"push" | "pull" | "none"> {
   const robotId = getRobotId();
   const apiToken = getApiToken();

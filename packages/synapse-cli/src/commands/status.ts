@@ -10,6 +10,7 @@ import { execa } from "execa";
 
 import { clearPid, isPidAlive, readPid, type ManagedProcess } from "../util/pidfile.js";
 import { colors, header, info } from "../util/logger.js";
+import { readSensorPack } from "../util/sensor-pack.js";
 import { readState } from "../util/state.js";
 
 const COMPONENTS: ManagedProcess[] = ["camera", "sim", "mcp", "rosbridge", "eyes", "desktop"];
@@ -52,10 +53,23 @@ export async function statusCommand(opts: StatusOptions): Promise<void> {
     },
   );
 
-  const hardware: { name: string; running: boolean; pid: number | undefined }[] = [];
+  const hardware: {
+    name: string;
+    running: boolean;
+    pid: number | undefined;
+    source?: string;
+  }[] = [];
   for (const hw of HW_PATTERNS) {
     const result = await pgrepRunning(hw.pattern);
     hardware.push({ name: hw.name, running: result.running, pid: result.pid });
+  }
+  const sensorPack = await readSensorPack();
+  if (sensorPack?.streaming) {
+    const row = hardware.find((item) => item.name === "realsense");
+    if (row && !row.running) {
+      row.running = true;
+      row.source = "pack";
+    }
   }
 
   let gatewayActive = false;
@@ -82,6 +96,7 @@ export async function statusCommand(opts: StatusOptions): Promise<void> {
           components,
           hardware,
           openclawGatewayActive: gatewayActive,
+          sensor_pack: sensorPack,
           lastMode: state.lastMode,
           lastNamespace: state.lastNamespace,
           lastUpAt: state.lastUpAt,
@@ -103,6 +118,12 @@ export async function statusCommand(opts: StatusOptions): Promise<void> {
     const dot = h.running ? colors.green("●") : colors.dim("○");
     const pidText = h.pid ? colors.dim(`pid ${h.pid}`) : colors.dim("—");
     process.stdout.write(`  ${dot}  ${h.name.padEnd(10)} ${pidText}\n`);
+  }
+  if (sensorPack) {
+    const state = sensorPack.streaming === false ? "paused" : "streaming";
+    info(
+      `Sensor pack: ${sensorPack.model || "unknown"}${sensorPack.serial ? ` ${sensorPack.serial}` : ""} (${state})`,
+    );
   }
   const gatewayDot = gatewayActive ? colors.green("●") : colors.dim("○");
   process.stdout.write(`  ${gatewayDot}  ${"openclaw".padEnd(10)} ${colors.dim(gatewayActive ? "active" : "inactive")}\n`);
