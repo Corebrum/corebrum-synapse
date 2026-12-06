@@ -280,6 +280,8 @@ program
   .option("-s, --server <host>", "Override signaling server (ws:// or host:port)")
   .action(async (opts: { server?: string }) => {
     await connectCommand({ server: opts.server });
+    // comms.js is detached. Drop fetch sockets and any other handles so the shell returns.
+    process.exit(0);
   });
 
 program

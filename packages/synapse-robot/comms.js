@@ -113,7 +113,7 @@ import { createDesktopBridge } from './lib/desktop-bridge.js';
 const robotId = getRobotId();
 const apiToken = getApiToken();
 
-const { exec, execFile } = require('child_process');
+const { exec, execFile, spawn } = require('child_process');
 
 /** Fast in-process status for remote CLI — avoids spawning `synapse` under camera load. */
 const REMOTE_STATUS_HW = [
@@ -163,23 +163,56 @@ function parseSensorPackDescription(stdout) {
   }
 }
 
-function readSensorPackInline() {
+function runBounded(command, args, timeoutMs) {
+  const child = spawn(command, args, {
+    detached: true,
+    stdio: ['ignore', 'pipe', 'ignore'],
+  });
+  child.unref();
+  child.stdout?.unref();
+  let stdout = '';
+  child.stdout?.setEncoding('utf8');
+  child.stdout?.on('data', (chunk) => {
+    if (stdout.length < 1_000_000) stdout += chunk;
+  });
+  const killGroup = () => {
+    if (!child.pid) return;
+    try {
+      process.kill(-child.pid, 'SIGKILL');
+    } catch {
+      try { child.kill('SIGKILL'); } catch { /* already gone */ }
+    }
+  };
   return new Promise((resolve) => {
-    execFile(
-      'bash',
-      [
-        '-lc',
-        `${ROS_PREFIX} timeout 2 ros2 topic echo --once /brain/description std_msgs/msg/String`,
-      ],
-      { timeout: 4000 },
-      (err, stdout) => {
-        if (err) {
-          resolve(null);
-          return;
-        }
-        resolve(parseSensorPackDescription(stdout));
-      },
-    );
+    let settled = false;
+    const finish = (exitCode) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      child.stdout?.destroy();
+      resolve({ stdout, exitCode });
+    };
+    const timer = setTimeout(() => {
+      killGroup();
+      finish(null);
+    }, timeoutMs);
+    child.once('close', (code) => finish(code));
+    child.once('error', () => finish(null));
+  });
+}
+
+function readSensorPackInline() {
+  // Same bound as the CLI probe: SIGTERM does not stop a ros2 echo blocked in zenoh.
+  return runBounded(
+    'bash',
+    [
+      '-lc',
+      `${ROS_PREFIX} timeout -k 1s 2s ros2 topic echo --once /brain/description std_msgs/msg/String`,
+    ],
+    4000,
+  ).then(({ stdout, exitCode }) => {
+    if (exitCode !== 0) return null;
+    return parseSensorPackDescription(stdout);
   });
 }
 
